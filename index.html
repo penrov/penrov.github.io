@@ -209,7 +209,7 @@
     <p class="sub">Enter your name and the purchase code you received after buying PENROV.</p>
     <div class="error" id="signup-error"></div>
     <div class="field"><label>Your name</label><input id="signup-name" type="text" placeholder="e.g. Blessing"></div>
-    <div class="field"><label>Purchase code</label><input id="signup-code" type="text" autocapitalize="characters" autocomplete="off" placeholder="Your code from WhatsApp or Gumroad" autocorrect="off" spellcheck="false"></div>
+    <div class="field"><label>Purchase code</label><input id="signup-code" type="text" autocapitalize="characters" autocomplete="off" placeholder="Your code from Payhip, Gumroad or WhatsApp" autocorrect="off" spellcheck="false"></div>
     <button class="btn" id="signup-btn" onclick="handleSignup()">Continue</button>
     <p class="sub" id="signup-buy" style="text-align:center"></p>
   </div>
@@ -380,7 +380,7 @@
   <div class="screen" id="screen-unlock">
     <div class="topbar"><span class="back" onclick="showScreen('dashboard')">&larr; Back</span></div>
     <h1>Unlock PENROV</h1>
-    <p class="sub">The free plan covers one child. Enter your purchase code from Selar or Gumroad to add more.</p>
+    <p class="sub">The free plan covers one child. Enter your purchase code from Selar, Payhip or Gumroad to add more.</p>
     <div class="error" id="unlock-error"></div>
     <div class="field"><label>Purchase code</label><input id="unlock-code" type="text" autocapitalize="characters" autocomplete="off" placeholder="e.g. SEL-AB12-CD34"></div>
     <button class="btn" id="unlock-btn" onclick="handleUnlock()">Unlock</button>
@@ -601,7 +601,7 @@
   }
 
   // Add your product page links here when you have them (leave empty until then).
-  const BUY_LINKS = { selar: 'https://selar.com/y1ukmwq53h', gumroad: 'https://blessingsv.gumroad.com/l/kmwxt' };
+  const BUY_LINKS = { selar: 'https://selar.com/y1ukmwq53h', payhip: '', gumroad: 'https://blessingsv.gumroad.com/l/kmwxt' };
   // Your WhatsApp number for sending codes: country code + number, digits only, no + or spaces (e.g. 2348012345678). Leave empty to hide the button.
   const WHATSAPP_NUMBER = '2349056886705';
   function renderBuyLinks() {
@@ -609,6 +609,7 @@
     if (!el) return;
     const parts = [];
     if (BUY_LINKS.selar) parts.push('<a href="' + esc(BUY_LINKS.selar) + '" target="_blank" rel="noopener" style="color:var(--indigo)">Selar (₦6,000)</a>');
+    if (BUY_LINKS.payhip) parts.push('<a href="' + esc(BUY_LINKS.payhip) + '" target="_blank" rel="noopener" style="color:var(--indigo)">Payhip ($6.99)</a>');
     if (BUY_LINKS.gumroad) parts.push('<a href="' + esc(BUY_LINKS.gumroad) + '" target="_blank" rel="noopener" style="color:var(--indigo)">Gumroad ($6.99)</a>');
     el.innerHTML = parts.length
       ? 'No code yet? Buy PENROV on ' + parts.join(' or ') + ', one payment for your whole family.'
@@ -657,6 +658,23 @@
       if (grMsg) {
         btn.disabled = false; btn.textContent = 'Continue';
         showError('signup-error', grMsg);
+        return;
+      }
+    }
+
+    // Payhip license keys (4 groups of 5 letters/numbers) are checked with Payhip first
+    if (/^[A-Z0-9]{5}(-[A-Z0-9]{5}){3}$/i.test(code)) {
+      const { data: ph, error: phErr } = await sb.functions.invoke('claim-payhip', { body: { key: code } });
+      let phMsg = null;
+      if (phErr) {
+        phMsg = 'That purchase code is not valid, or has already been used.';
+        try { const j = await phErr.context.json(); if (j && j.error) phMsg = j.error; } catch (e) {}
+      } else if (!ph || ph.ok !== true) {
+        phMsg = (ph && ph.error) || 'That purchase code is not valid, or has already been used.';
+      }
+      if (phMsg) {
+        btn.disabled = false; btn.textContent = 'Continue';
+        showError('signup-error', phMsg);
         return;
       }
     }
@@ -843,6 +861,21 @@
     }
     const btn = document.getElementById('unlock-btn');
     btn.disabled = true; btn.textContent = 'Checking...';
+
+    // Gumroad and Payhip license keys are checked with the store first
+    const storeFn = /^[0-9a-f]{8}-[0-9a-f]{8}-[0-9a-f]{8}-[0-9a-f]{8}$/i.test(code) ? 'claim-gumroad'
+      : (/^[A-Z0-9]{5}(-[A-Z0-9]{5}){3}$/i.test(code) ? 'claim-payhip' : null);
+    if (storeFn) {
+      const { data: st, error: stErr } = await sb.functions.invoke(storeFn, { body: { key: code } });
+      let stMsg = null;
+      if (stErr) {
+        stMsg = "That code didn't work. Check it and try again, or contact support.";
+        try { const j = await stErr.context.json(); if (j && j.error) stMsg = j.error; } catch (e) {}
+      } else if (!st || st.ok !== true) {
+        stMsg = (st && st.error) || "That code didn't work. Check it and try again, or contact support.";
+      }
+      if (stMsg) { btn.disabled = false; btn.textContent = 'Unlock'; showError('unlock-error', stMsg); return; }
+    }
 
     const { data: unlocked, error: unlockError } = await sb.rpc('unlock_my_family', { code_input: code });
 
